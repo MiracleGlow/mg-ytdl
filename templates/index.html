@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MG-YTDL</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+</head>
+<body>
+  <main class="container">
+    <header class="header">
+      <h1>MG-YTDL</h1>
+      <p class="subtitle">Pengunduh Video &amp; Audio YouTube</p>
+    </header>
+
+    {% if not ffmpeg_available %}
+    <div class="alert alert-warning">
+      <strong>Info:</strong> FFmpeg belum terdeteksi di server. Unduh MP3 dan penggabungan video/audio resolusi tinggi memerlukan FFmpeg.
+    </div>
+    {% endif %}
+
+    <section class="card">
+      <form id="download-form" novalidate>
+        <div class="field">
+          <label for="url-input">URL YouTube</label>
+          <input
+            id="url-input"
+            type="url"
+            placeholder="https://www.youtube.com/watch?v=..."
+            autocomplete="off"
+            required
+          />
+        </div>
+
+        <div class="field">
+          <span class="label">Mode Output</span>
+          <div class="pill-group" data-group="mode">
+            <button type="button" class="pill active" data-value="video">Video</button>
+            <button type="button" class="pill" data-value="audio">Audio</button>
+          </div>
+        </div>
+
+        <!-- Opsi Video -->
+        <div id="video-options">
+          <div class="field">
+            <span class="label">Codec Video</span>
+            <div class="pill-group" data-group="video_codec">
+              <button type="button" class="pill active" data-value="auto">Otomatis</button>
+              <button type="button" class="pill" data-value="h264">H.264 + AAC</button>
+              <button type="button" class="pill" data-value="vp9">VP9</button>
+              <button type="button" class="pill" data-value="av1">AV1</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <span class="label">Container</span>
+            <div class="pill-group" data-group="container">
+              <button type="button" class="pill active" data-value="mkv">MKV</button>
+              <button type="button" class="pill" data-value="mp4">MP4</button>
+              <button type="button" class="pill" data-value="webm">WEBM</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <span class="label">Resolusi Maksimal</span>
+            <div class="pill-group" data-group="resolution">
+              <button type="button" class="pill active" data-value="best">Terbaik</button>
+              <button type="button" class="pill" data-value="2160">2160p</button>
+              <button type="button" class="pill" data-value="1440">1440p</button>
+              <button type="button" class="pill" data-value="1080">1080p</button>
+              <button type="button" class="pill" data-value="720">720p</button>
+              <button type="button" class="pill" data-value="480">480p</button>
+              <button type="button" class="pill" data-value="360">360p</button>
+              <button type="button" class="pill" data-value="240">240p</button>
+              <button type="button" class="pill" data-value="144">144p</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Opsi Audio -->
+        <div id="audio-options" class="hidden">
+          <div class="field">
+            <span class="label">Codec Audio</span>
+            <div class="pill-group" data-group="audio_codec">
+              <button type="button" class="pill active" data-value="opus">OPUS (Original)</button>
+              <button type="button" class="pill" data-value="mp3">MP3 (192 kbps)</button>
+              <button type="button" class="pill" data-value="m4a">M4A / AAC</button>
+              <button type="button" class="pill" data-value="auto">Otomatis</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="audio-lang">Bahasa Audio</label>
+          <select id="audio-lang">
+            <option value="default">Default (Asli)</option>
+            <option value="id">Indonesia</option>
+            <option value="en">English</option>
+            <option value="ja">Japanese</option>
+            <option value="ko">Korean</option>
+            <option value="es">Spanish</option>
+            <option value="fr">French</option>
+            <option value="de">German</option>
+          </select>
+        </div>
+
+        <button id="submit-btn" type="submit" class="btn-primary">
+          Mulai Download
+        </button>
+      </form>
+    </section>
+
+    <section id="status-box" class="card hidden" aria-live="polite">
+      <div id="loading-state" class="loading hidden">
+        <span class="spinner" aria-hidden="true"></span>
+        <span>Sedang memproses dan mengunduh dari server...</span>
+      </div>
+
+      <div id="error-state" class="alert alert-error hidden"></div>
+
+      <div id="result-state" class="hidden">
+        <div id="fallback-banner" class="alert alert-warning hidden"></div>
+
+        <div class="result-header">
+          <span class="badge-ok">Selesai</span>
+          <span id="result-title" class="result-title"></span>
+        </div>
+
+        <dl class="info-grid" id="file-details"></dl>
+
+        <div class="result-actions">
+          <a id="download-link" class="btn-primary btn-download" href="#" download>
+            Unduh File
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
