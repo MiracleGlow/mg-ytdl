@@ -259,6 +259,56 @@ select:focus {
   gap: 10px;
 }
 
+.footer {
+  margin-top: 20px;
+  text-align: center;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.footer p {
+  margin: 0;
+}
+
+.footer a {
+  color: var(--accent);
+  text-decoration: none;
+  font-weight: 500;
+}
+
+.footer a:hover {
+  text-decoration: underline;
+}
+
+.legal-doc h2 {
+  font-size: 1rem;
+  margin: 20px 0 8px;
+}
+
+.legal-doc p,
+.legal-doc li {
+  font-size: 0.9rem;
+  color: var(--text);
+}
+
+.legal-doc ul {
+  margin: 0 0 8px;
+  padding-left: 20px;
+}
+
+.legal-doc li {
+  margin-bottom: 4px;
+}
+
+.legal-actions {
+  margin-top: 22px;
+}
+
+.legal-actions .pill {
+  display: inline-block;
+  text-decoration: none;
+}
+
 @media (max-width: 480px) {
   body {
     padding: 20px 12px 36px;

@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Kebijakan Privasi &amp; Ketentuan - MG-YTDL</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+</head>
+<body>
+  <main class="container">
+    <header class="header">
+      <h1>Kebijakan Privasi &amp; Ketentuan</h1>
+      <p class="subtitle">MG-YTDL — Panduan Penggunaan &amp; Disclaimer</p>
+    </header>
+
+    <section class="card legal-doc">
+      <div class="alert alert-warning">
+        <strong>Catatan:</strong> Dokumen ini adalah template informasi umum, bukan nasihat hukum resmi. Pengelola server disarankan menyesuaikannya dengan hukum yang berlaku di wilayah masing-masing.
+      </div>
+
+      <h2>1. Disclaimer &amp; Non-Afiliasi</h2>
+      <p>
+        MG-YTDL adalah alat bantu teknis independen dan tidak berafiliasi, didukung, maupun disponsori oleh YouTube, Google LLC, atau platform media pihak ketiga lainnya. Aplikasi hanya memproses tautan yang dimasukkan secara sukarela oleh pengguna.
+      </p>
+
+      <h2>2. Tanggung Jawab Pengguna &amp; Hak Cipta</h2>
+      <ul>
+        <li>Pengguna bertanggung jawab penuh atas setiap tautan yang dikirimkan dan konten yang diunduh.</li>
+        <li>Gunakan hanya untuk konten milik sendiri, domain publik, berlisensi Creative Commons, atau yang memiliki izin pemegang hak cipta.</li>
+        <li>Pengguna wajib mematuhi hukum hak cipta yang berlaku serta Ketentuan Layanan platform sumber.</li>
+        <li>Dilarang menggunakan layanan ini untuk pembajakan atau distribusi ulang tanpa izin.</li>
+      </ul>
+
+      <h2>3. Kebijakan Privasi</h2>
+      <ul>
+        <li><strong>Tanpa akun:</strong> Aplikasi tidak mengumpulkan nama, email, kata sandi, atau data pembayaran.</li>
+        <li><strong>Penyimpanan sementara:</strong> File disimpan sementara hanya untuk proses unduhan dan dihapus otomatis secara berkala (default: {{ ttl_hours }} jam).</li>
+        <li><strong>Tanpa pembagian data:</strong> Aplikasi tidak menjual atau membagikan tautan maupun file pengguna ke pihak ketiga.</li>
+        <li><strong>Log teknis:</strong> Web server/proxy dapat mencatat log standar (alamat IP, waktu akses, status HTTP) untuk keamanan dan pemeliharaan.</li>
+      </ul>
+
+      <h2>4. Batasan Tanggung Jawab</h2>
+      <p>
+        Layanan ini disediakan apa adanya (<em>"AS IS"</em>) tanpa jaminan apa pun. Pengembang maupun pengelola server tidak bertanggung jawab atas penyalahgunaan layanan, pelanggaran hak cipta oleh pengguna, atau kerugian yang timbul dari penggunaan aplikasi ini.
+      </p>
+
+      <h2>5. Kontak &amp; Permintaan Penghapusan</h2>
+      <p>
+        Untuk pertanyaan privasi atau permintaan penghapusan (takedown), silakan hubungi pengelola server tempat aplikasi ini dijalankan (dapat dikonfigurasi melalui file <code>PRIVACY_AND_TERMS.md</code>).
+      </p>
+
+      <div class="legal-actions">
+        <a href="{{ url_for('index') }}" class="pill">← Kembali ke Halaman Utama</a>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

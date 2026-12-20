@@ -342,6 +342,14 @@ def index():
     return render_template("index.html", ffmpeg_available=has_ffmpeg())
 
 
+@app.route("/privacy")
+def privacy():
+    ttl_hours = round(FILE_TTL_SECONDS / 3600, 1)
+    if ttl_hours.is_integer():
+        ttl_hours = int(ttl_hours)
+    return render_template("privacy.html", ttl_hours=ttl_hours)
+
+
 @app.route("/api/health")
 def health():
     return jsonify({

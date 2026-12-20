@@ -46,3 +46,6 @@ gunicorn -w 1 --threads 4 -b 0.0.0.0:5000 --timeout 600 app:app
 - `DOWNLOAD_DIR` (default: `./downloads`)
 - `FILE_TTL_SECONDS` (default: `7200`, yaitu 2 jam)
 - `FLASK_DEBUG` (default: `0`)
+
+## Privasi, Ketentuan & Disclaimer
+Lihat [PRIVACY_AND_TERMS.md](PRIVACY_AND_TERMS.md) (juga tersedia langsung di halaman `/privacy` saat aplikasi berjalan). Disarankan untuk mengisi kontak admin/takedown dan menggunakan aplikasi ini untuk kebutuhan pribadi, edukasi, atau jaringan internal. Dokumen tersebut merupakan template informasi umum, bukan nasihat hukum resmi.
