@@ -22,7 +22,7 @@ Dengan menggunakan aplikasi ini, pengguna menyatakan dan setuju bahwa:
 ## 3. Kebijakan Privasi
 - **Tidak ada akun atau pelacakan pribadi:** Aplikasi ini tidak meminta registrasi, login, nama, email, kata sandi, atau data pembayaran.
 - **Penyimpanan sementara:** File media yang diproses disimpan sementara di server (`DOWNLOAD_DIR`) hanya untuk memungkinkan pengguna mengunduhnya kembali.
-- **Penghapusan otomatis:** File sementara dihapus otomatis secara berkala sesuai batas waktu `FILE_TTL_SECONDS` (default: **2 jam**).
+- **Penghapusan otomatis:** File langsung dihapus dari server segera setelah selesai diunduh oleh klien. File yang tidak jadi diunduh atau terputus dibersihkan otomatis di latar belakang setelah batas waktu fallback `FILE_TTL_SECONDS` (default: **5 menit**).
 - **Tidak dibagikan ke pihak ketiga:** Aplikasi tidak menjual, menyewakan, atau membagikan URL maupun file yang diproses kepada pihak ketiga.
 - **Log server standar:** Pengelola server atau web server/reverse proxy (misalnya Nginx/Gunicorn) mungkin mencatat log teknis standar (seperti alamat IP, waktu akses, dan status HTTP) semata-mata untuk keamanan, pemeliharaan, dan pencegahan penyalahgunaan.
 

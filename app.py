@@ -1,12 +1,15 @@
+import mimetypes
 import os
 import re
 import shutil
+import threading
 import time
 import uuid
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
-from flask import Flask, jsonify, render_template, request, send_file
+from flask import Flask, Response, jsonify, render_template, request
 
 try:
     import yt_dlp
@@ -20,7 +23,11 @@ BASE_DIR = Path(__file__).resolve().parent
 DOWNLOAD_DIR = Path(os.environ.get("DOWNLOAD_DIR", BASE_DIR / "downloads"))
 DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
-FILE_TTL_SECONDS = int(os.environ.get("FILE_TTL_SECONDS", 7200))  # 2 hours
+# Batas waktu fallback untuk file yang tidak jadi diunduh / terputus (default 5 menit)
+FILE_TTL_SECONDS = max(1, int(os.environ.get("FILE_TTL_SECONDS", 300)))
+# Interval pengecekan background auto-cleanup dalam detik (default 30 detik)
+CLEANUP_INTERVAL_SECONDS = max(1, int(os.environ.get("CLEANUP_INTERVAL_SECONDS", 30)))
+STREAM_CHUNK_SIZE = 128 * 1024  # 128 KB
 
 LANG_MAP = {
     "default": None,
@@ -50,8 +57,14 @@ AUDIO_CODEC_LABELS = {
 ALLOWED_CONTAINERS = {"mkv", "mp4", "webm"}
 ALLOWED_RESOLUTIONS = {"best", "2160", "1440", "1080", "720", "480", "360", "240", "144"}
 
-# Simple in-memory map: file_id -> {"path": Path, "download_name": str, "created_at": float}
+# In-memory map: file_id -> {"path": Path, "download_name": str, "created_at": float, "active_readers": int, "delete_pending": bool}
 FILES: dict[str, dict[str, Any]] = {}
+# UID job yt-dlp yang sedang berjalan agar file sementara tidak ikut terhapus saat proses download/muxing
+ACTIVE_JOBS: set[str] = set()
+FILES_LOCK = threading.Lock()
+_CLEANUP_LOCK = threading.Lock()
+_CLEANUP_STOP = threading.Event()
+_CLEANUP_THREAD: threading.Thread | None = None
 
 app = Flask(__name__)
 
@@ -63,38 +76,114 @@ def has_ffmpeg() -> bool:
     return shutil.which("ffmpeg") is not None
 
 
-def cleanup_old_files() -> None:
-    """Remove expired downloaded files so the server disk stays clean."""
-    now = time.time()
-    expired_ids = [
-        fid for fid, meta in FILES.items() if now - meta["created_at"] > FILE_TTL_SECONDS
-    ]
-    for fid in expired_ids:
-        meta = FILES.pop(fid, None)
-        if meta and meta["path"].exists():
+def format_ttl_label(seconds: int) -> str:
+    if seconds >= 3600 and seconds % 3600 == 0:
+        return f"{seconds // 3600} jam"
+    if seconds >= 60:
+        return f"{max(1, round(seconds / 60))} menit"
+    return f"{max(1, seconds)} detik"
+
+
+def unlink_quietly(path: Path) -> None:
+    try:
+        if path.exists():
+            path.unlink()
+    except OSError:
+        pass
+
+
+def remove_uid_files(uid: str, keep: Path | None = None) -> None:
+    prefix = f"{uid}_"
+    keep_resolved = keep.resolve() if keep else None
+    try:
+        entries = list(DOWNLOAD_DIR.iterdir())
+    except OSError:
+        return
+
+    for entry in entries:
+        if not entry.name.startswith(prefix) or not entry.is_file():
+            continue
+        if keep_resolved is not None:
             try:
-                meta["path"].unlink()
+                if entry.resolve() == keep_resolved:
+                    continue
             except OSError:
-                pass
+                continue
+        unlink_quietly(entry)
+
+
+def cleanup_old_files() -> None:
+    """Remove expired downloaded/orphan files without touching active downloads or jobs."""
+    now = time.time()
+    to_remove: list[tuple[str, Path]] = []
+    active_paths: set[Path] = set()
+
+    with FILES_LOCK:
+        active_job_prefixes = tuple(f"{job_uid}_" for job_uid in ACTIVE_JOBS)
+        for fid, meta in list(FILES.items()):
+            path: Path = meta["path"]
+            if meta.get("active_readers", 0) > 0:
+                try:
+                    active_paths.add(path.resolve())
+                except OSError:
+                    pass
+                continue
+
+            is_expired = now - meta["created_at"] > FILE_TTL_SECONDS
+            if meta.get("delete_pending") or is_expired:
+                FILES.pop(fid, None)
+                to_remove.append((fid, path))
+            else:
+                try:
+                    active_paths.add(path.resolve())
+                except OSError:
+                    pass
+
+    for fid, path in to_remove:
+        unlink_quietly(path)
+        remove_uid_files(fid)
 
     # Clean orphan files in DOWNLOAD_DIR older than TTL
-    for entry in DOWNLOAD_DIR.iterdir():
-        if entry.is_file():
-            try:
-                if now - entry.stat().st_mtime > FILE_TTL_SECONDS:
-                    entry.unlink()
-            except OSError:
-                pass
+    try:
+        entries = list(DOWNLOAD_DIR.iterdir())
+    except OSError:
+        return
+
+    for entry in entries:
+        if not entry.is_file():
+            continue
+        if active_job_prefixes and entry.name.startswith(active_job_prefixes):
+            continue
+        try:
+            if entry.resolve() in active_paths:
+                continue
+            if now - entry.stat().st_mtime > FILE_TTL_SECONDS:
+                unlink_quietly(entry)
+        except OSError:
+            pass
 
 
-def remove_uid_files(uid: str) -> None:
-    prefix = f"{uid}_"
-    for entry in DOWNLOAD_DIR.iterdir():
-        if entry.name.startswith(prefix) and entry.is_file():
-            try:
-                entry.unlink()
-            except OSError:
-                pass
+def _cleanup_loop() -> None:
+    while not _CLEANUP_STOP.wait(CLEANUP_INTERVAL_SECONDS):
+        try:
+            cleanup_old_files()
+        except Exception:
+            pass
+
+
+def start_cleanup_worker() -> None:
+    """Start the background cleanup daemon thread once."""
+    global _CLEANUP_THREAD
+    with _CLEANUP_LOCK:
+        if _CLEANUP_THREAD is not None and _CLEANUP_THREAD.is_alive():
+            return
+        _CLEANUP_STOP.clear()
+        _CLEANUP_THREAD = threading.Thread(
+            target=_cleanup_loop,
+            name="mg-ytdl-cleanup",
+            daemon=True,
+        )
+        _CLEANUP_THREAD.start()
 
 
 def find_uid_file(uid: str) -> Path | None:
@@ -160,8 +249,28 @@ def clean_codec_name(codec: str | None) -> str:
 
 
 def sanitize_filename(name: str) -> str:
-    cleaned = re.sub(r'[\\/*?:"<>|]', "_", name).strip()
+    cleaned = re.sub(r'[\\/*?:"<>|\r\n]', "_", name).strip()
     return cleaned or "download"
+
+
+def build_content_disposition(filename: str) -> str:
+    ascii_name = filename.encode("ascii", "ignore").decode("ascii").replace('"', "").strip()
+    if not ascii_name or ascii_name.startswith("."):
+        ext = Path(filename).suffix.encode("ascii", "ignore").decode("ascii")
+        ascii_name = f"download{ext}"
+    utf8_name = quote(filename, safe="")
+    return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{utf8_name}"
+
+
+def build_file_headers(download_name: str, file_size: int) -> dict[str, str]:
+    content_type = mimetypes.guess_type(download_name)[0] or "application/octet-stream"
+    return {
+        "Content-Type": content_type,
+        "Content-Length": str(file_size),
+        "Content-Disposition": build_content_disposition(download_name),
+        "Accept-Ranges": "none",
+        "Cache-Control": "no-store",
+    }
 
 
 def is_valid_url(url: str) -> bool:
@@ -339,19 +448,21 @@ def matches_requested_codec(mode: str, requested_codec: str, details: dict[str, 
 # ===============================================================
 @app.route("/")
 def index():
-    return render_template("index.html", ffmpeg_available=has_ffmpeg())
+    return render_template(
+        "index.html",
+        ffmpeg_available=has_ffmpeg(),
+        ttl_label=format_ttl_label(FILE_TTL_SECONDS),
+    )
 
 
 @app.route("/privacy")
 def privacy():
-    ttl_hours = round(FILE_TTL_SECONDS / 3600, 1)
-    if ttl_hours.is_integer():
-        ttl_hours = int(ttl_hours)
-    return render_template("privacy.html", ttl_hours=ttl_hours)
+    return render_template("privacy.html", ttl_label=format_ttl_label(FILE_TTL_SECONDS))
 
 
 @app.route("/api/health")
 def health():
+    cleanup_old_files()
     return jsonify({
         "status": "ok",
         "yt_dlp": yt_dlp is not None,
@@ -421,6 +532,9 @@ def api_download():
         )
         primary_fmt = fallback_fmt
 
+    with FILES_LOCK:
+        ACTIVE_JOBS.add(uid)
+
     try:
         # Attempt 1: requested codec/format
         try:
@@ -486,15 +600,22 @@ def api_download():
                 f"({actual_codec_desc}, .{details['ext']})."
             )
 
+        # Hapus file sementara/intermediate lain yang mungkin tersisa dari yt-dlp
+        remove_uid_files(uid, keep=file_path)
+
         clean_name = sanitize_filename(details["filename"])
         if not clean_name.lower().endswith(f".{details['ext']}") and details["ext"] != "-":
             clean_name = f"{clean_name}.{details['ext']}"
 
-        FILES[uid] = {
-            "path": file_path,
-            "download_name": clean_name,
-            "created_at": time.time(),
-        }
+        with FILES_LOCK:
+            FILES[uid] = {
+                "path": file_path,
+                "download_name": clean_name,
+                "created_at": time.time(),
+                "active_readers": 0,
+                "delete_pending": False,
+            }
+            ACTIVE_JOBS.discard(uid)
 
         return jsonify({
             "ok": True,
@@ -512,24 +633,103 @@ def api_download():
     except Exception as e:
         remove_uid_files(uid)
         return jsonify({"ok": False, "error": f"Terjadi kesalahan: {str(e)}"}), 500
+    finally:
+        with FILES_LOCK:
+            ACTIVE_JOBS.discard(uid)
 
 
-@app.route("/api/file/<file_id>")
+@app.route("/api/file/<file_id>", methods=["GET", "HEAD"])
 def download_file(file_id: str):
-    meta = FILES.get(file_id)
-    if not meta:
-        return jsonify({"ok": False, "error": "File tidak ditemukan atau sudah kedaluwarsa."}), 404
+    cleanup_old_files()
 
-    file_path: Path = meta["path"]
-    if not file_path.exists():
-        FILES.pop(file_id, None)
-        return jsonify({"ok": False, "error": "File sudah tidak ada di server."}), 404
+    with FILES_LOCK:
+        meta = FILES.get(file_id)
+        if not meta:
+            return jsonify({"ok": False, "error": "File tidak ditemukan, sudah diunduh, atau sudah kedaluwarsa."}), 404
 
-    return send_file(
-        file_path,
-        as_attachment=True,
-        download_name=meta["download_name"],
-    )
+        if meta.get("delete_pending"):
+            return jsonify({"ok": False, "error": "File sudah selesai diunduh dan telah dihapus dari server."}), 404
+
+        file_path: Path = meta["path"]
+        download_name: str = meta["download_name"]
+
+        if not file_path.exists():
+            FILES.pop(file_id, None)
+            return jsonify({"ok": False, "error": "File sudah tidak ada di server."}), 404
+
+        try:
+            file_size = file_path.stat().st_size
+        except OSError:
+            FILES.pop(file_id, None)
+            return jsonify({"ok": False, "error": "File sudah tidak ada di server."}), 404
+
+        headers = build_file_headers(download_name, file_size)
+
+        if request.method == "HEAD":
+            resp = Response(status=200, headers=headers, direct_passthrough=True)
+            resp.headers["Content-Length"] = str(file_size)
+            return resp
+
+        try:
+            file_handle = open(file_path, "rb")
+        except OSError:
+            FILES.pop(file_id, None)
+            return jsonify({"ok": False, "error": "File tidak dapat dibuka di server."}), 404
+
+        meta["active_readers"] = meta.get("active_readers", 0) + 1
+
+    released = False
+
+    def release(completed: bool) -> None:
+        nonlocal released
+        if released:
+            return
+        released = True
+
+        try:
+            file_handle.close()
+        except OSError:
+            pass
+
+        should_delete = False
+        with FILES_LOCK:
+            current = FILES.get(file_id)
+            if current is None:
+                should_delete = True
+            else:
+                current["active_readers"] = max(0, current.get("active_readers", 1) - 1)
+                is_expired = time.time() - current["created_at"] > FILE_TTL_SECONDS
+                if completed or is_expired:
+                    current["delete_pending"] = True
+                if current["active_readers"] == 0 and current.get("delete_pending"):
+                    FILES.pop(file_id, None)
+                    should_delete = True
+
+        if should_delete:
+            unlink_quietly(file_path)
+            remove_uid_files(file_id)
+
+    def generate():
+        completed = False
+        try:
+            while True:
+                chunk = file_handle.read(STREAM_CHUNK_SIZE)
+                if not chunk:
+                    completed = True
+                    break
+                yield chunk
+        finally:
+            release(completed)
+
+    response = Response(generate(), status=200, headers=headers, direct_passthrough=True)
+    response.call_on_close(lambda: release(False))
+    return response
+
+
+cleanup_old_files()
+# Hindari dobel thread pada proses parent reloader Werkzeug saat FLASK_DEBUG=1
+if not (os.environ.get("FLASK_DEBUG") == "1" and os.environ.get("WERKZEUG_RUN_MAIN") != "true"):
+    start_cleanup_worker()
 
 
 if __name__ == "__main__":

@@ -259,6 +259,13 @@ select:focus {
   gap: 10px;
 }
 
+.download-note {
+  margin: 10px 0 0;
+  font-size: 0.82rem;
+  color: var(--muted);
+  text-align: center;
+}
+
 .footer {
   margin-top: 20px;
   text-align: center;
